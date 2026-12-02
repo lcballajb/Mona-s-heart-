@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -7,6 +8,18 @@ import { createHash } from "node:crypto";
 import pg from "pg";
 import { PostgresStore } from "../server/postgres-store.mjs";
 import { MonaService } from "../server/service.mjs";
+
+// Preserve a real connection through a short transport-close delay. This makes
+// premature forced database cleanup deterministic instead of CI timing dependent.
+class SlowClosingClient extends pg.Client {
+  end(callback) {
+    if (typeof callback === "function") {
+      setTimeout(() => super.end(callback), 100);
+      return;
+    }
+    return super.end();
+  }
+}
 
 const execute = promisify(execFile);
 const adminUrl = process.env.DB_ADMIN_URL;
@@ -118,7 +131,10 @@ test(
         },
       });
       store = new PostgresStore(
-        new pg.Pool({ connectionString: connection(runtime) }),
+        new pg.Pool({
+          connectionString: connection(runtime),
+          Client: SlowClosingClient,
+        }),
       );
       const service = new MonaService(store);
       const active = async (email) => {
@@ -253,7 +269,23 @@ test(
     } finally {
       if (store) await store.close();
       if (verifier) await verifier.end();
-      await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+      // Pool.end() can resolve before idle clients finish their socket shutdown.
+      // Forced DROP used to terminate those clients and emit an uncaught pool
+      // error after otherwise successful assertions. Wait for backend closure;
+      // a real leak must fail cleanup, not be hidden by forced termination.
+      for (let attempt = 0; ; attempt++) {
+        const remaining = await admin.query(
+          "SELECT count(*) FROM pg_stat_activity WHERE datname=$1",
+          [database],
+        );
+        if (Number(remaining.rows[0].count) === 0) break;
+        assert.ok(
+          attempt < 100,
+          "Deletion test connections did not close before database cleanup",
+        );
+        await delay(20);
+      }
+      await admin.query(`DROP DATABASE IF EXISTS ${database}`);
       await admin.query(`DROP ROLE IF EXISTS ${runtime}`);
       await admin.query(`DROP ROLE IF EXISTS ${owner}`);
       await admin.end();

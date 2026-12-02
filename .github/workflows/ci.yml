@@ -54,6 +54,8 @@ jobs:
         run: npx playwright install --with-deps --only-shell chromium
       - name: Verify real-browser synthetic onboarding
         run: npm run test:browser
+      - name: Verify local synthetic preview startup and persistence
+        run: npm run test:preview:local
       - run: node scripts/backup.mjs --dry-run
       - run: node scripts/restore-check.mjs --dry-run
       - name: Verify generated commands leave the checkout clean

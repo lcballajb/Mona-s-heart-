@@ -130,7 +130,15 @@ export class PatientClient {
           "Unable to complete this request. Please try again.",
       );
     }
-    return response.status === 204 ? (undefined as T) : response.json();
+    if (response.status === 204) return undefined as T;
+    try {
+      // A send may have committed even if its acknowledgement body was cut off.
+      // Keep these failures in the retryable network category, preserving the
+      // conversation's pending client identifier rather than creating a duplicate.
+      return await response.json();
+    } catch {
+      throw new ApiError(0, "Connection unavailable. Please try again.");
+    }
   }
   async me() {
     const version = this.generation;

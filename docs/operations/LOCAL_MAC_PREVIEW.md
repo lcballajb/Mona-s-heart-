@@ -127,3 +127,44 @@ cleanup; the launcher now owns the HTTP server in middleware mode. Browser
 requests for private state, login files and database environment files returned
 403; registration through the preview returned 503. The download is built only
 from tracked source files and contains no generated local credentials or data.
+
+## Reconciliation — 2026-12-02
+
+The October local pass did not establish a green PR build: CI run 40964615759
+failed in the ordinary schema-owner deletion test. The root cause was test
+teardown: `Pool.end()` can resolve while idle PostgreSQL sockets are closing, and
+`DROP DATABASE ... WITH (FORCE)` terminated those connections and emitted an
+uncaught pool error. Cleanup now waits for target-database connections to close
+and drops without FORCE. The existing real database test deliberately delays
+runtime-client shutdown, so this timing boundary is exercised on every run. No
+account-deletion implementation or security policy was relaxed.
+
+Two product regressions are also corrected in this branch. Demo profiles now
+read the `/matches/:id` parameter consistently, including their message link;
+Chromium checks both James and Nora instead of relying on the first mentor.
+Successful HTTP responses with interrupted/malformed JSON bodies now become
+retryable network errors, preserving the pending send identifier. Browser checks
+lose a committed acknowledgement both before headers and through truncated JSON,
+then verify retries preserve the draft and save only one message per send.
+
+A new `npm run test:preview:local` check is part of CI. It requires an unused
+checkout and refuses to touch an existing `.local-preview` directory. It starts
+the real launcher with an isolated Docker database, checks three synthetic logins,
+registration/secret-file denial, request/acceptance, both senders, CSRF/isolation,
+graceful shutdown and preserved key/history after restarting. It removes only its
+own generated fixture container/volume afterward. It does not test or delete an
+existing user's preview state.
+
+This check also exposed and corrected a first-start readiness race: PostgreSQL's
+temporary initialization server accepts Unix sockets before its final TCP server
+is ready. The launcher now probes TCP explicitly before migrating or starting the
+API. Fresh database initialization and restart are both verified. Native Mac/Colima
+execution remains a user verification step, not something established by Linux CI.
+
+Local verification after reconciliation: 83 tests passed with zero skips, the
+mandatory PostgreSQL suite passed, all three onboarding/demo browser journeys and
+the expanded peer/messaging journey passed, and two fresh preview lifecycle runs
+passed. Typecheck, lint, format check, repository audit, build, diff checks and
+backup/restore dry runs passed. The initial failing regressions were retained as
+evidence rather than counted as passes. Current-head GitHub CI is checked
+separately in PR #162; these local results do not assert a remote CI pass.

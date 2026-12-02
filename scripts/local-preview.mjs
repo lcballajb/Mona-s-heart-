@@ -226,6 +226,10 @@ async function start() {
         "exec",
         state.container,
         "pg_isready",
+        // The image's temporary initialization server only accepts Unix sockets.
+        // Wait for the final TCP listener used by migrations and the API.
+        "-h",
+        "127.0.0.1",
         "-U",
         "mona_local_admin",
         "-d",

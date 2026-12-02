@@ -273,43 +273,56 @@ try {
     ).status(),
     403,
   );
-  step = "ambiguous send retry keeps the same identifier";
-  let dropReply = true;
-  await p.page.route("**/v1/peer-messages/*", async (route) => {
-    if (route.request().method() === "POST" && dropReply) {
-      dropReply = false;
-      await route.fetch();
-      await route.abort();
-    } else await route.continue();
-  });
-  await p.page
-    .getByLabel("Message", { exact: true })
-    .fill("Synthetic retry after lost acknowledgement");
-  await p.page
-    .getByRole("button", { name: "Send message", exact: true })
-    .click();
-  await p.page.getByRole("alert").waitFor();
-  await p.page
-    .getByRole("button", { name: "Retry conversation", exact: true })
-    .click();
-  await p.page.getByLabel("Message", { exact: true }).waitFor();
-  assert.equal(
-    await p.page.getByLabel("Message", { exact: true }).inputValue(),
-    "Synthetic retry after lost acknowledgement",
-  );
-  await p.page
-    .getByRole("button", { name: "Send message", exact: true })
-    .click();
-  await p.page.getByText("Message sent.", { exact: true }).waitFor();
-  assert.equal(
-    (
-      await admin.query(
-        "SELECT count(*) FROM peer_messages WHERE connection_id=$1",
-        [requestId],
-      )
-    ).rows[0].count,
-    "3",
-  );
+  for (const [failure, expectedCount] of [
+    ["aborted", "3"],
+    ["truncated", "4"],
+  ]) {
+    step = `${failure} acknowledgement preserves retry identity`;
+    let dropReply = true;
+    const intercept = async (route) => {
+      if (route.request().method() === "POST" && dropReply) {
+        dropReply = false;
+        const committed = await route.fetch();
+        assert.equal(committed.status(), 200);
+        if (failure === "aborted") await route.abort();
+        else
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: '{"id":',
+          });
+      } else await route.continue();
+    };
+    await p.page.route("**/v1/peer-messages/*", intercept);
+    const retryBody = `Synthetic retry after ${failure} acknowledgement`;
+    await p.page.getByLabel("Message", { exact: true }).fill(retryBody);
+    await p.page
+      .getByRole("button", { name: "Send message", exact: true })
+      .click();
+    await p.page.getByRole("alert").waitFor();
+    await p.page
+      .getByRole("button", { name: "Retry conversation", exact: true })
+      .click();
+    await p.page.getByLabel("Message", { exact: true }).waitFor();
+    assert.equal(
+      await p.page.getByLabel("Message", { exact: true }).inputValue(),
+      retryBody,
+    );
+    await p.page
+      .getByRole("button", { name: "Send message", exact: true })
+      .click();
+    await p.page.getByText("Message sent.", { exact: true }).waitFor();
+    assert.equal(
+      (
+        await admin.query(
+          "SELECT count(*) FROM peer_messages WHERE connection_id=$1",
+          [requestId],
+        )
+      ).rows[0].count,
+      expectedCount,
+    );
+    await p.page.unroute("**/v1/peer-messages/*", intercept);
+  }
   step = "already-open messaging session expires";
   const patientSession = await (
     await p.context.request.get(`${base}/v1/auth/me`)

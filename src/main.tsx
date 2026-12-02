@@ -806,8 +806,8 @@ function Matches() {
   );
 }
 function Profile() {
-  const { connectionId } = useParams();
-  const m = mentors.find((x) => x.id === connectionId) || mentors[0];
+  const { id } = useParams();
+  const m = mentors.find((x) => x.id === id) || mentors[0];
   return (
     <AppShell title="Mentor profile">
       <Link to="/matches">← Back to matches</Link>

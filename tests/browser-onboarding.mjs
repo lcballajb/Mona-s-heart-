@@ -416,6 +416,25 @@ try {
     )
     .waitFor();
   await page.getByRole("heading", { name: /Good morning, Elena/ }).waitFor();
+  step = "non-first demo profiles preserve the selected mentor";
+  for (const [id, name] of [
+    ["james", "James T."],
+    ["nora", "Nora K."],
+  ]) {
+    await page.locator(`a[href="/matches/${id}"]`).first().click();
+    await page
+      .getByRole("heading", { name, exact: true })
+      .waitFor({ timeout: 5000 });
+    assert.equal(
+      await page
+        .getByRole("link", { name: "Send message", exact: true })
+        .getAttribute("href"),
+      `/messages/${id}`,
+    );
+    await page
+      .getByRole("link", { name: "← Back to matches", exact: true })
+      .click();
+  }
   assert.deepEqual(errors, []);
   console.log(
     `Browser onboarding PASS (${role}): register, verify, login, save, reload, two tabs, edit, CSRF, logout, reset, expiry, API failure, mobile and explicit demo`,
